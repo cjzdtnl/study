@@ -1,0 +1,98 @@
+<div id="mh-attention-322" lang="zh-CN">
+  <style>
+    #mh-attention-322 {display:grid;gap:14px;color:var(--foreground);container-type:inline-size}
+    #mh-attention-322 .mh-line {display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+    #mh-attention-322 .mh-pair {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    #mh-attention-322 .mh-key {display:flex;align-items:center;gap:7px}
+    #mh-attention-322 .mh-key::before {content:"";display:block;width:11px;height:11px;background:var(--c);border-radius:3px;flex:none}
+    #mh-attention-322 .mh-weights {display:grid;gap:14px}
+    #mh-attention-322 .mh-head {display:grid;grid-template-columns:3em minmax(0,1fr) 5em;align-items:center;gap:12px}
+    #mh-attention-322 .mh-track {height:15px;display:flex;border-radius:4px;overflow:hidden;gap:2px}
+    #mh-attention-322 .mh-track span {background:var(--c)}
+    #mh-attention-322 .mh-a {--c:var(--viz-series-1)}
+    #mh-attention-322 .mh-b {--c:var(--viz-series-2)}
+    #mh-attention-322 .mh-labels {display:flex;justify-content:space-between;gap:4px;margin-bottom:4px}
+    #mh-attention-322 .mh-right {text-align:right}
+    #mh-attention-322 .mh-result {display:flex;gap:6px 12px;flex-wrap:wrap;justify-content:space-between;align-items:center}
+    #mh-attention-322 .mh-summary {display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--border)}
+    @container(max-width:420px) {
+      #mh-attention-322 .mh-head {gap:7px;grid-template-columns:2.5em minmax(0,1fr) 3.75em}
+      #mh-attention-322 .mh-pair {gap:6px;font-size:13px}
+      #mh-attention-322 .mh-key {gap:4px}
+    }
+  </style>
+  <h3>两个头分别从哪里取信息？</h3>
+  <div class="mh-pair">
+    <span class="mh-key mh-a">A · 上周一 9 点</span>
+    <span class="mh-key mh-b">B · 今天 8 点</span>
+  </div>
+  <div class="viz-controls" role="group" aria-label="两个位置的值向量">
+    <span>两个头的 V</span>
+    <button type="button" class="btn" id="mh322-normal" aria-pressed="true">[2, 8]</button>
+    <button type="button" class="btn" id="mh322-even" aria-pressed="false">[5, 5]</button>
+    <button type="button" class="btn" id="mh322-flip" aria-pressed="false">[8, 2]</button>
+  </div>
+  <div class="mh-line">
+    <label class="form-check form-switch">
+      <input class="form-check-input" id="mh322-match" type="checkbox">
+      <span class="form-check-label">头 2 改用头 1 的 K 投影</span>
+    </label>
+  </div>
+  <div class="mh-weights tabular-nums">
+    <div class="mh-head text-muted text-small"><span></span><span>注意力权重</span><span class="mh-right">头输出</span></div>
+    <div id="mh322-head1" class="mh-head"></div>
+    <div id="mh322-head2" class="mh-head"></div>
+  </div>
+  <div class="mh-summary tabular-nums" aria-live="polite" aria-atomic="true">
+    <div class="mh-result"><span>拼接两个头</span><span id="mh322-joined"></span></div>
+    <div class="mh-result"><span>输出投影 · 平均值与差值</span><span id="mh322-final"></span></div>
+  </div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('mh-attention-322');
+  const get = name => root.querySelector('#mh322-' + name);
+  const presets = { normal:[2,8], even:[5,5], flip:[8,2] };
+  const positions = [[1,0],[0,1]];
+  const matching = get('match');
+  const project = (x,w) => x[0]*w[0] + x[1]*w[1];
+  const percent = n => (100*n).toFixed(1) + '%';
+  const vec = ns => '[' + ns.map(x => x.toFixed(2)).join(', ') + ']';
+  let mode = 'normal';
+  function head(index,queryMatrix,keyMatrix) {
+    const query = project(positions[1],queryMatrix);
+    const raw = positions.map(x => Math.exp(query*project(x,keyMatrix)));
+    const weights = raw.map(n => n/(raw[0]+raw[1]));
+    const result = positions.reduce((sum,x,i) => sum + weights[i]*project(x,presets[mode]),0);
+    get('head'+index).innerHTML =
+      '<span>头 '+index+'</span><div><div class="mh-labels text-small"><span>A '+percent(weights[0])+'</span><span>B '+percent(weights[1])+'</span></div>'+
+      '<div class="mh-track" aria-hidden="true"><span class="mh-a" style="flex:'+weights[0]+'"></span><span class="mh-b" style="flex:'+weights[1]+'"></span></div></div>'+
+      '<span class="mh-right">'+result.toFixed(2)+'</span>';
+    return result;
+  }
+  function render() {
+    for (const key of Object.keys(presets)) get(key).setAttribute('aria-pressed',String(mode===key));
+    const h1 = head(1,[1,1],[1,-1]);
+    const h2 = head(2,[2,1],matching.checked ? [1,-1] : [-1,1]);
+    get('joined').textContent = vec([h1,h2]);
+    get('final').textContent = vec([(h1+h2)/2,h2-h1]);
+  }
+  function update() {
+    render();
+    window.openai?.setWidgetState?.({modelContent:{valuePair:mode, sameKeyProjection:matching.checked},privateContent:null})?.catch(()=>{});
+  }
+  function restore(state) {
+    const m = state?.modelContent;
+    mode = Object.keys(presets).includes(m?.valuePair) ? m.valuePair : 'normal';
+    matching.checked = m?.sameKeyProjection === true;
+    render();
+  }
+  for (const key of Object.keys(presets)) get(key).addEventListener('click', () => {mode=key; update();});
+  matching.addEventListener('change',update);
+  window.addEventListener('openai:set_globals',event => {
+    const g = event.detail?.globals;
+    if(g && 'widgetState' in g) restore(g.widgetState);
+  });
+  restore(window.openai?.widgetState);
+})();
+</script>

@@ -1,0 +1,94 @@
+<div id="attention321" lang="zh-CN">
+  <style>
+    #attention321 {display:grid;gap:14px;color:var(--foreground);container-type:inline-size}
+    #attention321 .aq-summary {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+    #attention321 .aq-grid {display:grid;gap:12px}
+    #attention321 .aq-line {display:grid;align-items:center;gap:10px;grid-template-columns:3em 3.7em 3.7em minmax(40px,1fr) 4.3em}
+    #attention321 .aq-num {text-align:right}
+    #attention321 .aq-band {height:17px;border-radius:4px;background:color-mix(in srgb,var(--foreground) 7%,transparent);overflow:hidden}
+    #attention321 .aq-bar {height:100%;background:var(--viz-series-1);border-radius:4px}
+    #attention321 .aq-pair {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+    @container(max-width:410px) {
+      #attention321 .aq-line {gap:5px;grid-template-columns:2.4em 3.2em 3.2em minmax(25px,1fr) 4em;font-size:13px}
+    }
+  </style>
+  <h3>同一句话，换个问题</h3>
+  <div class="viz-controls" role="group" aria-label="查询内容">
+    <button type="button" id="aq-sport" class="btn" aria-pressed="true">哪项运动？</button>
+    <button type="button" id="aq-person" class="btn" aria-pressed="false">谁喜欢？</button>
+  </div>
+  <div class="aq-summary">
+    <span id="aq-vector" class="tabular-nums"></span>
+    <label class="form-check form-switch">
+      <input class="form-check-input" type="checkbox" id="aq-scale" checked>
+      <span class="form-check-label">缩放分数（除以 2）</span>
+    </label>
+  </div>
+  <div role="table" aria-label="每个词的点积、送入 Softmax 的分数和注意力权重" class="aq-grid tabular-nums">
+    <div class="aq-line text-small text-muted" role="row">
+      <span role="columnheader">原文</span>
+      <span role="columnheader" class="aq-num">点积</span>
+      <span role="columnheader" class="aq-num">分数</span>
+      <span role="columnheader" style="grid-column:4 / 6">注意力权重</span>
+    </div>
+    <div id="aq-rows" class="aq-grid" role="rowgroup"></div>
+  </div>
+  <hr>
+  <div class="aq-pair tabular-nums" aria-live="polite" aria-atomic="true">
+    <span id="aq-highest"></span>
+    <span id="aq-output"></span>
+  </div>
+</div>
+<script>
+(() => {
+  const host = document.getElementById('attention321');
+  const part = name => host.querySelector('#aq-' + name);
+  const queries = {sport:[0,0,1,1], person:[1,1,0,0]};
+  const tokens = [
+    {word:'小明', key:[2,2,0,0], value:[2,0]},
+    {word:'喜欢', key:[1,1,0,0], value:[1,0]},
+    {word:'打', key:[0,0,1,1], value:[0,1]},
+    {word:'篮球', key:[0,0,2,2], value:[0,2]}
+  ];
+  const scale = part('scale');
+  let selected = 'sport';
+  const percent = value => (100 * value).toFixed(1) + '%';
+  function render() {
+    const q = queries[selected];
+    for (const name of Object.keys(queries)) part(name).setAttribute('aria-pressed',String(selected === name));
+    part('vector').textContent = '查询 q = [' + q.join(', ') + ']';
+    const dots = tokens.map(t => t.key.reduce((sum,k,i) => sum + k*q[i], 0));
+    const scores = dots.map(d => scale.checked ? d / Math.sqrt(q.length) : d);
+    const exps = scores.map(s => Math.exp(s-Math.max(...scores)));
+    const total = exps.reduce((a,b) => a+b, 0);
+    const w = exps.map(e => e/total);
+    const best = w.indexOf(Math.max(...w));
+    const out = [0,1].map(j => tokens.reduce((s,t,i) => s + w[i]*t.value[j],0));
+    part('rows').innerHTML = tokens.map((t,i) =>
+      '<div role="row" class="aq-line"><span role="cell">'+t.word+'</span>'+
+      '<span class="aq-num" role="cell">'+dots[i]+'</span><span class="aq-num" role="cell">'+scores[i]+'</span>'+
+      '<div class="aq-band" aria-hidden="true"><div class="aq-bar" style="width:'+percent(w[i])+'"></div></div>'+
+      '<span class="aq-num" role="cell">'+percent(w[i])+'</span></div>'
+    ).join('');
+    part('highest').textContent = '最高权重　' + tokens[best].word + ' ' + percent(w[best]);
+    part('output').textContent = '输出向量　[' + out.map(v=>v.toFixed(2)).join(', ') + ']';
+  }
+  function restore(state) {
+    const m = state?.modelContent;
+    selected = m?.query === 'person' ? 'person' : 'sport';
+    scale.checked = m?.scaling !== false;
+    render();
+  }
+  function change() {
+    render();
+    window.openai?.setWidgetState?.({modelContent:{query:selected,scaling:scale.checked},privateContent:null})?.catch(()=>{});
+  }
+  for (const name of Object.keys(queries)) part(name).addEventListener('click', () => {selected = name; change();});
+  scale.addEventListener('change',change);
+  window.addEventListener('openai:set_globals', event => {
+    const g = event.detail?.globals;
+    if(g && 'widgetState' in g) restore(g.widgetState);
+  });
+  restore(window.openai?.widgetState);
+})();
+</script>

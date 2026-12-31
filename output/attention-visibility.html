@@ -1,0 +1,90 @@
+<div id="attention-visibility-323" lang="zh-CN">
+  <style>
+    #attention-visibility-323 {display:grid;gap:14px;container-type:inline-size;color:var(--foreground)}
+    #attention-visibility-323 .av-meta {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:5px 14px}
+    #attention-visibility-323 .av-matrix {display:grid;gap:5px}
+    #attention-visibility-323 .av-line {display:grid;grid-template-columns:minmax(75px,1.25fr) repeat(var(--cols),minmax(0,1fr));align-items:stretch;gap:5px}
+    #attention-visibility-323 .av-origin {display:grid;align-content:center;justify-content:start;min-height:36px;gap:2px}
+    #attention-visibility-323 .av-title {display:grid;align-content:center;text-align:center;min-height:32px}
+    #attention-visibility-323 .av-block {border-radius:6px;min-height:42px;display:grid;place-items:center}
+    #attention-visibility-323 .av-open {background:color-mix(in srgb,var(--viz-series-1) 13%,var(--background))}
+    #attention-visibility-323 .av-focus .av-open {background:color-mix(in srgb,var(--viz-series-1) 29%,var(--background))}
+    #attention-visibility-323 .av-focus .av-origin {font-weight:500}
+    #attention-visibility-323 .av-closed {background:var(--muted);color:var(--muted-foreground)}
+    #attention-visibility-323 .av-foot {display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+    #attention-visibility-323 .av-key {display:inline-grid;place-items:center;height:22px;width:25px;border-radius:4px;margin-right:5px}
+    @container(max-width:420px) {
+      #attention-visibility-323 .av-line {font-size:13px;gap:3px;grid-template-columns:77px repeat(var(--cols),minmax(0,1fr))}
+      #attention-visibility-323 .av-matrix {gap:3px}
+      #attention-visibility-323 .av-block {min-height:36px}
+    }
+  </style>
+  <h3>每个位置可以看哪些词？</h3>
+  <div class="viz-controls" role="group" aria-label="选择注意力类型">
+    <button type="button" class="btn" id="av323-cross" aria-pressed="true">交叉注意力</button>
+    <button type="button" class="btn" id="av323-encoder" aria-pressed="false">编码器自注意力</button>
+    <button type="button" class="btn" id="av323-decoder" aria-pressed="false">解码器自注意力</button>
+  </div>
+  <div class="av-meta">
+    <span id="av323-origin"></span>
+    <span id="av323-size" class="tabular-nums"></span>
+  </div>
+  <div id="av323-grid" role="table" aria-label="行是发起查询的位置，列是可供参考的位置" class="av-matrix"></div>
+  <div class="av-foot text-small">
+    <span><span class="av-key av-open" aria-hidden="true">✓</span>允许参考</span>
+    <span><span class="av-key av-closed" aria-hidden="true">×</span>已遮挡</span>
+    <span>▶ 第 2 行</span>
+  </div>
+  <div id="av323-focus" aria-live="polite" aria-atomic="true"></div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('attention-visibility-323');
+  const field = name => root.querySelector('#av323-' + name);
+  const source = ['我','吃','苹果'];
+  const shifted = ['开始','I','eat','apples'];
+  const modes = ['cross','encoder','decoder'];
+  let mode = 'cross';
+  function draw() {
+    const enc = mode === 'encoder';
+    const dec = mode === 'decoder';
+    const queries = enc ? source : shifted;
+    const memory = dec ? shifted : source;
+    const visible = (i,j) => !dec || j <= i;
+    for (const key of modes) field(key).setAttribute('aria-pressed',String(key === mode));
+    field('origin').textContent = 'Q 来自' + (enc?'编码器':'解码器') + '　K、V 来自' + (dec?'解码器':'编码器');
+    field('size').textContent = queries.length + ' 行 × ' + memory.length + ' 列';
+    const grid = field('grid');
+    grid.style.setProperty('--cols',String(memory.length));
+    const corner = '<div role="columnheader" class="av-origin text-small">K、V →<br>Q ↓</div>';
+    const headings = memory.map(word => '<div role="columnheader" class="av-title">'+word+'</div>').join('');
+    grid.innerHTML = '<div class="av-line" role="row">'+corner+headings+'</div>' + queries.map((q,i) => {
+      const cells = memory.map((token,j) => {
+        const open = visible(i,j);
+        return '<div role="cell" class="av-block ' + (open?'av-open':'av-closed') + '" aria-label="' + (open?'允许参考':'已遮挡') + token + '">' + (open?'✓':'×') + '</div>';
+      }).join('');
+      return '<div class="av-line' + (i===1?' av-focus':'') + '" role="row"><div role="rowheader" class="av-origin">' + (i===1?'▶ ':'') + q + '</div>' + cells + '</div>';
+    }).join('');
+    const available = memory.filter((_,j) => visible(1,j)).join('、');
+    const target = enc ? '处理「吃」' : '用「I」所在位置预测 eat';
+    field('focus').textContent = field('size').textContent + '。第 2 行' + target + '，可参考「' + available + '」。';
+  }
+  function restore(state) {
+    const key = state?.modelContent?.attentionType;
+    mode = modes.includes(key) ? key : 'cross';
+    draw();
+  }
+  for (const key of modes) {
+    field(key).addEventListener('click', () => {
+      mode = key;
+      draw();
+      window.openai?.setWidgetState?.({modelContent:{attentionType:mode},privateContent:null})?.catch(()=>{});
+    });
+  }
+  window.addEventListener('openai:set_globals', event => {
+    const g = event.detail?.globals;
+    if (g && 'widgetState' in g) restore(g.widgetState);
+  });
+  restore(window.openai?.widgetState);
+})();
+</script>

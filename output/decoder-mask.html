@@ -1,0 +1,85 @@
+<div id="decoder-mask-31" lang="zh-CN">
+  <style>
+    #decoder-mask-31 {display:grid; gap:14px; color:var(--foreground); container-type:inline-size}
+    #decoder-mask-31 .choices {display:flex; gap:8px 20px; flex-wrap:wrap}
+    #decoder-mask-31 .matrix {display:grid; grid-template-columns:minmax(62px,1.32fr) repeat(4,minmax(0,1fr)); gap:5px; text-align:center; align-items:stretch}
+    #decoder-mask-31 .axis {display:grid; align-content:center; gap:2px; font-weight:500; padding-block:3px}
+    #decoder-mask-31 .left {text-align:left}
+    #decoder-mask-31 .cell {border-radius:7px; min-height:46px; display:grid; place-content:center; gap:1px}
+    #decoder-mask-31 .allowed {background:color-mix(in srgb, var(--viz-series-1) 15%,var(--background))}
+    #decoder-mask-31 .blocked {background:var(--muted); color:var(--muted-foreground)}
+    #decoder-mask-31 .exposed {background:color-mix(in srgb, var(--red) 16%, var(--background)); font-weight:500}
+    #decoder-mask-31 .future {background:color-mix(in srgb, var(--viz-series-2) 20%,var(--background))}
+    #decoder-mask-31 .key {display:flex; gap:6px 14px; flex-wrap:wrap; align-items:center}
+    #decoder-mask-31 .key span {display:flex; align-items:center; gap:5px}
+    #decoder-mask-31 .key i {width:13px; height:13px; border-radius:3px}
+    @container (max-width:400px) {
+      #decoder-mask-31 .matrix {gap:3px; font-size:13px}
+      #decoder-mask-31 .cell {min-height:45px}
+    }
+  </style>
+  <h3>训练时，每个位置能读到哪些词？</h3>
+  <div class="choices">
+    <label class="form-check form-switch">
+      <input id="mask31-shift" class="form-check-input" type="checkbox" checked>
+      <span class="form-check-label">输入右移一格</span>
+    </label>
+    <label class="form-check form-switch">
+      <input id="mask31-hide" class="form-check-input" type="checkbox" checked>
+      <span class="form-check-label">遮住右边的位置</span>
+    </label>
+  </div>
+  <div role="table" aria-label="每一行对应一个要预测的词，每一列对应一个解码器输入位置">
+    <div class="matrix" role="row" id="mask31-head"></div>
+    <div id="mask31-rows" role="rowgroup" style="display:grid;gap:5px;margin-top:5px"></div>
+  </div>
+  <div class="key text-small">
+    <span><i class="allowed"></i>可读</span>
+    <span><i class="blocked"></i>— 遮住</span>
+    <span><i class="exposed"></i>本题答案</span>
+    <span><i class="future"></i>后面的答案</span>
+  </div>
+  <div id="mask31-detail" aria-live="polite"></div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('decoder-mask-31');
+  const get = suffix => root.querySelector('#mask31-' + suffix);
+  const shift = get('shift'), hide = get('hide');
+  const words = ['I', 'eat', 'apples', '结束'];
+  function draw() {
+    const offset = shift.checked ? 1 : 0;
+    const inputs = offset ? ['开始', ...words.slice(0,-1)] : words;
+    get('head').innerHTML = '<div class="axis left text-small" role="columnheader">输入 →<br>预测 ↓</div>' +
+      inputs.map((w, j) => '<div class="axis" role="columnheader"><span class="text-small text-muted">第' + (j+1) + '格</span>' + w + '</div>').join('');
+    get('rows').innerHTML = words.map((goal, i) => {
+      const cells = inputs.map((w, j) => {
+        const hidden = hide.checked && j > i;
+        const type = hidden ? 'blocked' : j-offset === i ? 'exposed' : j-offset > i ? 'future' : 'allowed';
+        const meaning = {blocked:'遮住', allowed:'可读', exposed:'本题答案', future:'后面答案'}[type];
+        const extra = type === 'exposed' || type === 'future' ? '<span class="text-small">' + meaning + '</span>' : '';
+        return '<div role="cell" class="cell ' + type + '" aria-label="' + meaning + ' ' + w + '">' + (hidden ? '—' : w) + extra + '</div>';
+      }).join('');
+      return '<div role="row" class="matrix"><div class="axis left" role="rowheader"><span class="text-small text-muted">第' + (i+1) + '题</span>' + goal + '</div>' + cells + '</div>';
+    }).join('');
+    get('detail').textContent = '预测 eat 时，' + (!offset ? '第 2 格直接给出了 eat。' : !hide.checked ? '能从第 3 格看到 eat。' : '只能读到「开始」和 I。');
+  }
+  function restore(state) {
+    const saved = state?.modelContent;
+    shift.checked = typeof saved?.shiftRight === 'boolean' ? saved.shiftRight : true;
+    hide.checked = typeof saved?.maskFuture === 'boolean' ? saved.maskFuture : true;
+    draw();
+  }
+  function onChange() {
+    draw();
+    window.openai?.setWidgetState?.({modelContent:{shiftRight:shift.checked,maskFuture:hide.checked},privateContent:null})?.catch(() => {});
+  }
+  shift.addEventListener('change', onChange);
+  hide.addEventListener('change', onChange);
+  window.addEventListener('openai:set_globals', event => {
+    const globals = event.detail?.globals;
+    if (globals && 'widgetState' in globals) restore(globals.widgetState);
+  });
+  restore(window.openai?.widgetState);
+})();
+</script>
